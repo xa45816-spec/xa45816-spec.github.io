@@ -1,0 +1,238 @@
+// ===== DLS27 Studio: 3D/2D model browser =====
+let modelItems=[], viewer3d=null, curModel=null, curModelItem=null;
+
+async function indexModels(){
+  modelItems=[];
+  for(let i=0;i<zipEnts.length;i++){
+    const e=zipEnts[i];
+    if(ext(e.name)==='.pak'){
+      const data=await pakData(i);
+      await indexModelsPak(data,i,e.name,null,0);
+    }
+  }
+  modelItems.sort((a,b)=>a.path<b.path?-1:1);
+  return modelItems;
+}
+async function indexModelsPak(data,apkIndex,src,nested,depth){
+  const entries=parsePak(data);if(!entries)return;
+  for(const e of entries){
+    const x=ext(e.path);
+    if(x==='.pak'&&depth<3){
+      const inner=await pakExtract(data,e);
+      if(inner.length>16&&inner[1]===75)
+        await indexModelsPak(inner,apkIndex,src,{off:e.off,size:e.size,zip:e.zip,zsize:e.zsize},depth+1);
+      continue;
+    }
+    if(x==='.ftm'||x==='.crm')
+      modelItems.push({kind:x.slice(1).toUpperCase(),path:e.path,source:src,apkIndex,
+        inPak:true,nested,off:e.off,size:e.size,zip:e.zip,zsize:e.zsize});
+  }
+}
+// find texture canvas for a material: same folder, <mat>_bc.ftc / <mat>.ftc / <mat>_bc.png
+async function findTexture(modelItem,material){
+  if(!material)return null;
+  const folder=modelItem.path.slice(0,modelItem.path.lastIndexOf('/')+1);
+  const texBase=(arguments[2]||'').replace(/\.(png|jpg|webp)$/i,'');
+  const cands=[
+    ...(texBase?[folder+texBase+'.ftc',folder+texBase+'_bc.ftc']:[]),
+    folder+material+'_bc.ftc', folder+material+'.ftc',
+    folder+material.replace(/_m$/,'')+'_bc.ftc',
+    folder+material.replace(/_m$/,'')+'.ftc',
+  ];
+  for(const c of cands){
+    const it=items.find(x=>x.path===c&&x.source===modelItem.source)||items.find(x=>x.path===c);
+    if(it){
+      try{
+        if(it.kind==='FTC'){const d=await decodeFtc(it);return d.canvas;}
+        const url=await imageUrl(it);
+        const bmp=await createImageBitmap(await (await fetch(url)).blob());
+        const cv=makeCanvas(bmp.width,bmp.height);
+        cv.getContext('2d').drawImage(bmp,0,0);return cv;
+      }catch(e){/* keep looking */}
+    }
+  }
+  // any _bc texture in same folder
+  const it=items.find(x=>x.source===modelItem.source&&x.path.startsWith(folder)&&x.path.endsWith('_bc.ftc'));
+  if(it){try{return (await decodeFtc(it)).canvas;}catch(e){}}
+  return null;
+}
+async function loadModel(it){
+  const raw=await rawBytes(it);
+  const model=it.kind==='CRM'?parseCRM(raw):parseFTM(raw);
+  model.name=it.path.split('/').pop().replace(/\.[^.]+$/,'');
+  for(const mesh of model.meshes){
+    if(!mesh.textureCanvas)
+      mesh.textureCanvas=await findTexture(it,mesh.material,mesh.textureName);
+  }
+  return model;
+}
+function modelStats(model){
+  let verts=0,tris=0;
+  model.meshes.forEach(m=>{verts+=m.positions.length/3;tris+=m.indices.length/3;});
+  return{verts,tris,meshes:model.meshes.length,bones:model.bones?model.bones.length:0};
+}
+function init3DUI(){
+  const style=document.createElement('style');
+  style.textContent=`
+  #tabs{display:none;gap:10px;justify-content:center;margin:10px auto}
+  .tab{background:var(--card2);border:1px solid var(--line);color:var(--tx);border-radius:12px;
+    padding:10px 26px;cursor:pointer;font-size:16px;font-weight:700}
+  .tab.on{background:var(--acc);color:#04231d;border-color:var(--acc)}
+  #modelgrid{display:none;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;
+    max-width:1240px;margin:0 auto;padding:0 16px 10px}
+  .mcell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;cursor:pointer;text-align:center}
+  .mcell:hover{border-color:var(--acc)}
+  .mcell .cube{font-size:44px}
+  .mcell .mname{direction:ltr;font-size:12px;color:var(--mut);word-break:break-all;line-height:1.6}
+  .mcell b{color:var(--acc2)}
+  #modal3d{display:none;position:fixed;inset:0;background:#05070bd9;z-index:11;align-items:center;justify-content:center;padding:14px}
+  #mbox3d{background:var(--card);border:1px solid var(--line);border-radius:18px;max-width:1060px;width:100%;
+    max-height:94vh;overflow:auto;padding:16px;text-align:center}
+  #glcanvas{width:100%;height:56vh;border-radius:12px;touch-action:none;cursor:grab;background:#0d1119}
+  #glcanvas:active{cursor:grabbing}
+  .ctlrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;margin:12px 0}
+  .ctlrow select{background:var(--card2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .tgl{background:var(--card2);border:1px solid var(--line);color:var(--tx);border-radius:999px;padding:8px 16px;cursor:pointer}
+  .tgl.on{background:var(--acc);color:#04231d;font-weight:700}
+  #modelinfo{color:var(--mut);direction:ltr;font-size:13px;line-height:1.8;word-break:break-all}
+  #bonelist{display:none;text-align:left;direction:ltr;font-size:12px;color:var(--mut);
+    max-height:180px;overflow:auto;background:#0d1119;border-radius:10px;padding:10px 16px;line-height:1.9}`;
+  document.head.appendChild(style);
+  const tabs=document.createElement('div');tabs.id='tabs';
+  tabs.innerHTML='<button class="tab on" id="tabimg">🖼️ الصور</button>'+
+    '<button class="tab" id="tab3d">🧊 المجسمات 3D</button>';
+  $('stats').before(tabs);
+  const grid=document.createElement('div');grid.id='modelgrid';
+  $('grid').after(grid);
+  const modal=document.createElement('div');modal.id='modal3d';
+  modal.innerHTML=`<div id="mbox3d">
+    <canvas id="glcanvas"></canvas>
+    <div id="modelinfo"></div>
+    <div class="ctlrow">
+      <button class="tgl on" id="tgltex">الخامات</button>
+      <button class="tgl" id="tglwire">Wireframe</button>
+      <button class="tgl on" id="tglbones">العظام</button>
+      <button class="tgl" id="tglspin">تدوير تلقائي</button>
+      <button class="tgl" id="btnbones">قائمة العظام</button>
+    </div>
+    <div id="bonelist"></div>
+    <div class="ctlrow">
+      <span>صيغة الخامة:</span>
+      <select id="texfmt"><option value="png">PNG</option><option value="jpg">JPG</option>
+      <option value="webp">WEBP</option><option value="bmp">BMP</option></select>
+      <button class="btn" id="expglb">تنزيل GLB (بعظام وخامات)</button>
+      <button class="btn ghost" id="expobj">OBJ + خامات ZIP</button>
+      <button class="btn ghost" id="expstl">STL</button>
+      <button class="btn ghost" id="expply">PLY</button>
+      <button class="btn ghost" id="exporig">الأصلي</button>
+      <button class="btn ghost" id="close3d">إغلاق</button>
+    </div>
+    <div class="ctlrow" id="texrow"></div>
+  </div>`;
+  document.body.appendChild(modal);
+  let modelsLoaded=false;
+  $('tabimg').onclick=()=>{
+    $('tabimg').classList.add('on');$('tab3d').classList.remove('on');
+    $('grid').style.display='grid';$('modelgrid').style.display='none';
+    $('more').style.display=shown<filtered.length?'block':'none';
+  };
+  $('tab3d').onclick=async()=>{
+    $('tab3d').classList.add('on');$('tabimg').classList.remove('on');
+    $('grid').style.display='none';$('more').style.display='none';
+    $('modelgrid').style.display='grid';
+    if(!modelsLoaded){
+      setStatus('جاري فهرسة المجسمات…');
+      await indexModels();modelsLoaded=true;
+      setStatus('لقينا '+modelItems.length+' مجسم. اضغط أي مجسم لعرضه ثلاثي الأبعاد.');
+      renderModels();
+    }
+  };
+  $('q').addEventListener('input',()=>{
+    if($('tab3d').classList.contains('on'))renderModels();
+  });
+  function renderModels(){
+    const q=$('q').value.trim().toLowerCase();
+    const list=modelItems.filter(it=>!q||it.path.toLowerCase().includes(q));
+    const grid=$('modelgrid');grid.innerHTML='';
+    const frag=document.createDocumentFragment();
+    for(const it of list.slice(0,600)){
+      const cell=document.createElement('div');cell.className='mcell';
+      cell.innerHTML='<div class="cube">🧊</div><div class="mname"><b>'+it.kind+'</b> '+
+        it.path.split('/').pop()+'<br>'+it.path+'</div>';
+      cell.onclick=()=>openModel(it);
+      frag.appendChild(cell);
+    }
+    grid.appendChild(frag);
+    if(list.length>600)setStatus('يعرض أول 600 من '+list.length+' — ابحث لتضييق النتائج');
+  }
+  async function openModel(it){
+    curModelItem=it;
+    modal.style.display='flex';
+    $('modelinfo').textContent='جاري تحميل المجسم…';
+    $('bonelist').style.display='none';
+    try{
+      curModel=await loadModel(it);
+      if(!viewer3d)viewer3d=new ModelViewer($('glcanvas'));
+      viewer3d.setModel(curModel);
+      const s=modelStats(curModel);
+      $('modelinfo').textContent=it.kind+' • '+it.path+' • '+s.meshes+' mesh • '+
+        s.verts.toLocaleString()+' verts • '+s.tris.toLocaleString()+' tris • '+s.bones+' bones';
+      $('bonelist').innerHTML=(curModel.bones||[]).map((b,i)=>
+        i+': '+b.name+' ← parent '+(b.parent>=0?curModel.bones[b.parent].name:'-')).join('<br>')||'بدون عظام';
+      // texture download buttons
+      const texrow=$('texrow');texrow.innerHTML='';
+      curModel.meshes.forEach((mesh,mi)=>{
+        if(!mesh.textureCanvas)return;
+        const b=document.createElement('button');b.className='btn ghost';
+        b.textContent='خامة '+(mesh.material||mi);
+        b.onclick=async()=>{
+          const fmt=$('texfmt').value;
+          const bytes=await textureBytes(mesh,fmt);
+          if(bytes)downloadBlob(new Blob([bytes]),(mesh.material||'texture')+'.'+fmt);
+        };
+        texrow.appendChild(b);
+      });
+    }catch(e){$('modelinfo').textContent='تعذّر تحميل المجسم: '+e.message;}
+  }
+  const tgl=(id,fn)=>{$(id).onclick=()=>{const on=$(id).classList.toggle('on');fn(on);viewer3d&&viewer3d.draw();};};
+  tgl('tgltex',on=>viewer3d&&(viewer3d.textured=on));
+  tgl('tglwire',on=>viewer3d&&(viewer3d.wire=on));
+  tgl('tglbones',on=>viewer3d&&(viewer3d.skeleton=on));
+  tgl('tglspin',on=>{if(viewer3d){viewer3d.spin=on;viewer3d.draw();}});
+  $('btnbones').onclick=()=>{
+    const el=$('bonelist');
+    el.style.display=el.style.display==='block'?'none':'block';};
+  $('close3d').onclick=()=>{modal.style.display='none';if(viewer3d)viewer3d.spin=false;};
+  modal.onclick=e=>{if(e.target.id==='modal3d')$('close3d').onclick();};
+  $('expglb').onclick=async()=>{
+    if(!curModel)return;
+    downloadBlob(await exportGLB(curModel,$('texfmt').value),curModel.name+'.glb');};
+  $('expobj').onclick=async()=>{
+    if(!curModel)return;
+    const{obj,mtl}=exportOBJ(curModel);
+    const files=[{name:'model.obj',data:new TextEncoder().encode(obj)},
+                 {name:'model.mtl',data:new TextEncoder().encode(mtl)}];
+    for(const mesh of curModel.meshes){
+      if(mesh.textureCanvas){
+        const bytes=await textureBytes(mesh,'png');
+        if(bytes)files.push({name:'textures/'+(mesh.material||'texture').replace(/[^\w.-]/g,'_')+'.png',data:bytes});
+      }
+    }
+    if(curModel.bones&&curModel.bones.length)
+      files.push({name:'bones.json',data:new TextEncoder().encode(
+        JSON.stringify(curModel.bones.map(b=>({name:b.name,parent:b.parent,pos:b.pos})),null,2))});
+    downloadBlob(zipStore(files),curModel.name+'-obj.zip');
+  };
+  $('expstl').onclick=()=>curModel&&downloadBlob(
+    new Blob([exportSTL(curModel)]),curModel.name+'.stl');
+  $('expply').onclick=()=>curModel&&downloadBlob(
+    new Blob([exportPLY(curModel)],{type:'text/plain'}),curModel.name+'.ply');
+  $('exporig').onclick=async()=>{
+    if(!curModelItem)return;
+    downloadBlob(new Blob([await rawBytes(curModelItem)]),
+      curModelItem.path.split('/').pop());};
+  // show tabs after apk load
+  const obs=new MutationObserver(()=>{if(items.length)$('tabs').style.display='flex';});
+  obs.observe($('stats'),{childList:true});
+}
+init3DUI();
