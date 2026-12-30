@@ -88,7 +88,9 @@ class ModelViewer{
     this.meshes=[];
     // bounds
     let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
+    const seenPos=new Set();
     for(const mesh of model.meshes){
+      if(seenPos.has(mesh.positions))continue;seenPos.add(mesh.positions);
       const p=mesh.positions;
       for(let i=0;i<p.length;i+=3)for(let a=0;a<3;a++){
         mn[a]=Math.min(mn[a],p[i+a]);mx[a]=Math.max(mx[a],p[i+a]);}
@@ -113,13 +115,17 @@ class ModelViewer{
       const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
       let tex=null;
-      if(mesh.textureCanvas){
+      if(mesh.textureCanvas&&this._texCache&&this._texCache.has(mesh.textureCanvas)){
+        tex=this._texCache.get(mesh.textureCanvas);
+      }else if(mesh.textureCanvas){
         tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mesh.textureCanvas);
         gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        if(!this._texCache)this._texCache=new Map();
+        this._texCache.set(mesh.textureCanvas,tex);
       }
       this.meshes.push({vao,count:mesh.indices.length,tex,color:colors[mi%colors.length]});
     });

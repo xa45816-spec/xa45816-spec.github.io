@@ -70,13 +70,24 @@ async function findTexture(modelItem,material,textureName){
     cv.getContext('2d').drawImage(bmp,0,0);return cv;
   }catch(e){return null;}
 }
+const textureCache=new Map();
 async function loadModel(it){
   const raw=await rawBytes(it);
   const model=it.kind==='CRM'?parseCRM(raw):parseFTM(raw);
   model.name=it.path.split('/').pop().replace(/\.[^.]+$/,'');
+  const jobs=new Map();
   for(const mesh of model.meshes){
-    if(!mesh.textureCanvas)
-      mesh.textureCanvas=await findTexture(it,mesh.material,mesh.textureName);
+    const key=it.source+'|'+mesh.material+'|'+mesh.textureName;
+    if(!jobs.has(key)){
+      jobs.set(key,textureCache.has(key)?Promise.resolve(textureCache.get(key))
+        :findTexture(it,mesh.material,mesh.textureName)
+          .then(cv=>{textureCache.set(key,cv);return cv;}));
+    }
+    mesh._texJob=jobs.get(key);
+  }
+  await Promise.all([...jobs.values()]);
+  for(const mesh of model.meshes){
+    mesh.textureCanvas=await mesh._texJob;delete mesh._texJob;
   }
   return model;
 }
@@ -87,41 +98,43 @@ function modelStats(model){
 }
 
 // ---- model thumbnails: render each model offscreen, cache as image ----
-const thumbCache=new Map();let thumbViewer=null,thumbQueue=[],thumbBusy=false;
+const thumbCache=new Map();let thumbViewer=null,thumbQueue=[],thumbBusy=false,thumbGen=0;
 async function renderThumb(it){
   const key=it.source+'|'+it.path;
   if(thumbCache.has(key))return thumbCache.get(key);
   if(!thumbViewer){
     const c=document.createElement('canvas');
-    c.width=360;c.height=280;
-    c.style.cssText='position:fixed;left:-9999px;top:0;width:360px;height:280px';
+    c.width=260;c.height=200;
+    c.style.cssText='position:fixed;left:-9999px;top:0;width:260px;height:200px';
     document.body.appendChild(c);
     thumbViewer=new ModelViewer(c);
     thumbViewer.skeleton=false;thumbViewer.yaw=0.7;thumbViewer.pitch=0.32;
   }
   const model=await loadModel(it);
+  if(model.meshes.length>60)model.meshes=model.meshes.slice(0,60);
   thumbViewer.setModel(model);
   thumbViewer.draw();
-  const url=thumbViewer.canvas.toDataURL('image/png');
+  const url=thumbViewer.canvas.toDataURL('image/jpeg',0.72);
   thumbCache.set(key,url);
   return url;
 }
 function queueThumb(it,img){
   const key=it.source+'|'+it.path;
   if(thumbCache.has(key)){img.src=thumbCache.get(key);img.classList.remove('loading');return;}
-  thumbQueue.push({it,img});
+  thumbQueue.push({it,img,gen:thumbGen});
   pumpThumbs();
 }
 async function pumpThumbs(){
   if(thumbBusy)return;thumbBusy=true;
   while(thumbQueue.length){
-    const{it,img}=thumbQueue.shift();
-    if(!img.isConnected)continue;
+    const{it,img,gen}=thumbQueue.shift();
+    if(!img.isConnected||gen!==thumbGen)continue;
+    if(document.hidden){await new Promise(r=>setTimeout(r,300));thumbQueue.unshift({it,img,gen});continue;}
     try{
       img.src=await renderThumb(it);
       img.classList.remove('loading');
     }catch(e){img.alt='🧊';}
-    await new Promise(r=>setTimeout(r,0));
+    await new Promise(r=>setTimeout(r,16));
   }
   thumbBusy=false;
 }
@@ -208,6 +221,7 @@ function init3DUI(){
     if($('tab3d').classList.contains('on'))renderModels();
   });
   function renderModels(){
+    thumbGen++;thumbQueue=[];
     const q=$('q').value.trim().toLowerCase();
     const list=modelItems.filter(it=>!q||it.path.toLowerCase().includes(q));
     const grid=$('modelgrid');grid.innerHTML='';
