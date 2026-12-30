@@ -1,8 +1,14 @@
 // ===== DLS27 Studio: 3D/2D model browser =====
-let modelItems=[], viewer3d=null, curModel=null, curModelItem=null;
+let modelItems=[], viewer3d=null, curModel=null, curModelItem=null, assetCounts={};
 
 async function indexModels(){
-  modelItems=[];
+  modelItems=[];assetCounts={};
+  // STH star heads (513) — head models/textures stored at APK level
+  for(let i=0;i<zipEnts.length;i++){
+    const e=zipEnts[i];
+    if(ext(e.name)==='.sth')
+      modelItems.push({kind:'STH',path:e.name,source:e.name,apkIndex:i,_sth:true});
+  }
   for(let i=0;i<zipEnts.length;i++){
     const e=zipEnts[i];
     if(ext(e.name)==='.pak'){
@@ -17,6 +23,7 @@ async function indexModelsPak(data,apkIndex,src,nested,depth){
   const entries=parsePak(data);if(!entries)return;
   for(const e of entries){
     const x=ext(e.path);
+    assetCounts[x]=(assetCounts[x]||0)+1;
     if(x==='.pak'&&depth<6){
       const inner=await pakExtract(data,e);
       if(inner.length>16&&inner[1]===75)
@@ -101,6 +108,15 @@ function modelStats(model){
 const thumbCache=new Map();let thumbViewer=null,thumbQueue=[],thumbBusy=false,thumbGen=0;
 async function renderThumb(it){
   const key=it.source+'|'+it.path;
+  if(it._sth){
+    const face=items.find(x=>x.kind==='STH-FTC'&&x.source===it.source);
+    if(face){
+      const cv=(await decodeFtc(face)).canvas;
+      const url=cv.toDataURL('image/jpeg',0.8);
+      thumbCache.set(key,url);return url;
+    }
+    throw new Error('no face');
+  }
   if(thumbCache.has(key))return thumbCache.get(key);
   if(!thumbViewer){
     const c=document.createElement('canvas');
@@ -257,8 +273,9 @@ function init3DUI(){
       await indexModels();modelsLoaded=true;
       const bySrc={};
       modelItems.forEach(it=>{const k=it.source.split('/').pop();bySrc[k]=(bySrc[k]||0)+1;});
-      setStatus('لقينا '+modelItems.length+' مجسم من كل الحزم (بما فيها حزم السيرفر droicer): '+
-        Object.entries(bySrc).map(([k,v])=>k+' '+v).join(' • '));
+      const ac=Object.entries(assetCounts).sort((a,b)=>b[1]-a[1])
+        .map(([k,v])=>k+' '+v).join(' • ');
+      setStatus('فكّينا كل شي: '+modelItems.length+' مجسم (FTM/CRM + رؤوس STH) من كل الحزم بما فيها حزم السيرفر droicer. كل الأصول: '+ac);
       renderModels();
     }
   };
@@ -284,7 +301,13 @@ function init3DUI(){
       cell.innerHTML='<img class="mthumb loading" alt="⏳"><div class="mname"><b>'+it.kind+'</b> '+
         it.path.split('/').pop()+'<br>'+it.path+'</div>';
       cell._item=it;
-      cell.onclick=()=>openModel(it);
+      cell.onclick=()=>{
+        if(it._sth){
+          $('tabimg').click();
+          $('q').value=it.path.split('/').pop();
+          $('q').dispatchEvent(new Event('input'));
+        }else openModel(it);
+      };
       frag.appendChild(cell);
       observer.observe(cell);
     }
