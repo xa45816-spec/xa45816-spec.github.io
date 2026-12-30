@@ -141,9 +141,26 @@ function parseFTM(u8){
           // transpose to column-major for glTF
           inv=new Float32Array(16);
           for(let r=0;r<4;r++)for(let c=0;c<4;c++)inv[c*4+r]=ibm[r*4+c];
-          pos=[-ibm[12],-ibm[13],-ibm[14]];
+          // row-vector convention: bind translation = -t_ibm * R_ibm^T
+          const t=[ibm[12],ibm[13],ibm[14]];
+          pos=[0,1,2].map(c=>-(t[0]*ibm[c*4]+t[1]*ibm[c*4+1]+t[2]*ibm[c*4+2]));
         }
         bones.push({name:'bone_'+i,parent:-1,pos,inverseBindMatrix:inv});
+      }
+      // hierarchy not stored: connect via minimum spanning tree (nearest bones)
+      if(bones.length>1){
+        const inTree=new Set([0]);
+        while(inTree.size<bones.length){
+          let best=null,bd=1e18;
+          for(const a of inTree)for(let b=0;b<bones.length;b++){
+            if(inTree.has(b))continue;
+            const d=Math.hypot(bones[a].pos[0]-bones[b].pos[0],
+              bones[a].pos[1]-bones[b].pos[1],bones[a].pos[2]-bones[b].pos[2]);
+            if(d<bd){bd=d;best=[a,b];}
+          }
+          if(!best)break;
+          bones[best[1]].parent=best[0];inTree.add(best[1]);
+        }
       }
     }
   }
@@ -179,7 +196,13 @@ function parseCRM(u8){
     if(bone>maxBone)maxBone=bone;
   }
   const bones=[];
-  for(let i=0;i<=maxBone;i++)bones.push({name:'bone_'+i,parent:-1,pos:[0,0,0]});
+  for(let i=0;i<=maxBone;i++)bones.push({name:'bone_'+i,parent:-1,pos:[0,0,0],_n:0});
+  for(let i=0;i<vertCount;i++){
+    const b=bones[joints[i*4]];
+    b.pos[0]+=positions[i*3];b.pos[1]+=positions[i*3+1];b.pos[2]+=positions[i*3+2];b._n++;
+  }
+  bones.forEach(b=>{if(b._n)b.pos=b.pos.map(v=>v/b._n);delete b._n;});
+  for(let i=1;i<bones.length;i++)bones[i].parent=i-1;
   return{meshes:[{name,material:name,textureName:texture,positions,normals,uvs,
     joints,weights,indices}],bones,materials:[{name,texture}]};
 }

@@ -33,7 +33,7 @@ class ModelViewer{
       uniform mat4 mvp; uniform mat4 model;
       out vec3 vNorm; out vec2 vUv; out vec3 vPos;
       void main(){vNorm=normalize(mat3(model)*norm);vUv=uv;vPos=pos;
-        gl_Position=mvp*vec4(pos,1.0);}`;
+        gl_Position=mvp*vec4(pos,1.0);gl_PointSize=9.0;}`;
     const fs=`#version 300 es
       precision highp float;
       in vec3 vNorm; in vec2 vUv; in vec3 vPos;
@@ -183,6 +183,8 @@ class ModelViewer{
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(this.boneLines.vao);
       gl.drawArrays(gl.LINES,0,this.boneLines.count);
+      gl.uniform3fv(this.u.baseColor,[1,0.3,0.3]);
+      gl.drawArrays(gl.POINTS,0,this.boneLines.count);
       gl.enable(gl.DEPTH_TEST);
     }
     if(this.spin){this.yaw+=0.01;requestAnimationFrame(()=>this.draw());}

@@ -29,32 +29,46 @@ async function indexModelsPak(data,apkIndex,src,nested,depth){
   }
 }
 // find texture canvas for a material: same folder, <mat>_bc.ftc / <mat>.ftc / <mat>_bc.png
-async function findTexture(modelItem,material){
-  if(!material)return null;
+async function findTexture(modelItem,material,textureName){
   const folder=modelItem.path.slice(0,modelItem.path.lastIndexOf('/')+1);
-  const texBase=(arguments[2]||'').replace(/\.(png|jpg|webp)$/i,'');
-  const cands=[
-    ...(texBase?[folder+texBase+'.ftc',folder+texBase+'_bc.ftc']:[]),
-    folder+material+'_bc.ftc', folder+material+'.ftc',
-    folder+material.replace(/_m$/,'')+'_bc.ftc',
-    folder+material.replace(/_m$/,'')+'.ftc',
-  ];
-  for(const c of cands){
-    const it=items.find(x=>x.path===c&&x.source===modelItem.source)||items.find(x=>x.path===c);
-    if(it){
-      try{
-        if(it.kind==='FTC'){const d=await decodeFtc(it);return d.canvas;}
-        const url=await imageUrl(it);
-        const bmp=await createImageBitmap(await (await fetch(url)).blob());
-        const cv=makeCanvas(bmp.width,bmp.height);
-        cv.getContext('2d').drawImage(bmp,0,0);return cv;
-      }catch(e){/* keep looking */}
+  const texBase=(textureName||'').replace(/\.(png|jpg|webp)$/i,'');
+  const bases=[];
+  const add=b=>{if(b&&!bases.includes(b))bases.push(b);};
+  add(texBase);add(texBase.replace(/_\d+$/,''));
+  add(material);add((material||'').replace(/_m$/,''));
+  // known material families
+  const m=(material||'').toLowerCase();
+  if(m.startsWith('skin')||m.startsWith('hands')||m.includes('limb'))add('skin_bc');
+  if(m.startsWith('boots'))add('boots');
+  if(m.startsWith('gloves'))add('gloves');
+  if(m.includes('tracksuit'))add('player_tracksuit_bc');
+  if(m.startsWith('legs')||m.startsWith('body_socks')||m.includes('socks'))add('skin_bc');
+  const paths=[];
+  for(const b of bases){
+    paths.push(folder+b+'.ftc',folder+b+'_bc.ftc');
+  }
+  let it=null;
+  for(const p of paths){
+    it=items.find(x=>x.path===p&&x.source===modelItem.source)||items.find(x=>x.path===p);
+    if(it)break;
+  }
+  if(!it){
+    // global exact basename match (same pak first)
+    for(const b of bases){
+      const names=[b+'.ftc',b+'_bc.ftc'];
+      it=items.find(x=>x.source===modelItem.source&&names.includes(x.path.split('/').pop()))||
+         items.find(x=>names.includes(x.path.split('/').pop()));
+      if(it)break;
     }
   }
-  // any _bc texture in same folder
-  const it=items.find(x=>x.source===modelItem.source&&x.path.startsWith(folder)&&x.path.endsWith('_bc.ftc'));
-  if(it){try{return (await decodeFtc(it)).canvas;}catch(e){}}
-  return null;
+  if(!it)return null;
+  try{
+    if(it.kind==='FTC')return (await decodeFtc(it)).canvas;
+    const url=await imageUrl(it);
+    const bmp=await createImageBitmap(await (await fetch(url)).blob());
+    const cv=makeCanvas(bmp.width,bmp.height);
+    cv.getContext('2d').drawImage(bmp,0,0);return cv;
+  }catch(e){return null;}
 }
 async function loadModel(it){
   const raw=await rawBytes(it);
