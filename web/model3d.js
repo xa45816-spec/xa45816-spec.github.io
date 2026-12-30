@@ -19,7 +19,7 @@ function mat4LookAt(e,c,up){
 class ModelViewer{
   constructor(canvas){
     this.canvas=canvas;
-    this.gl=canvas.getContext('webgl2',{antialias:true,alpha:true});
+    this.gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
     if(!this.gl)throw new Error('WebGL2 غير مدعوم في هذا المتصفح');
     this.yaw=0.6;this.pitch=0.35;this.dist=4;this.center=[0,0,0];this.radius=1;
     this.wire=false;this.skeleton=true;this.textured=true;this.spin=false;

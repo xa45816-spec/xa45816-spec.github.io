@@ -71,6 +71,47 @@ function modelStats(model){
   model.meshes.forEach(m=>{verts+=m.positions.length/3;tris+=m.indices.length/3;});
   return{verts,tris,meshes:model.meshes.length,bones:model.bones?model.bones.length:0};
 }
+
+// ---- model thumbnails: render each model offscreen, cache as image ----
+const thumbCache=new Map();let thumbViewer=null,thumbQueue=[],thumbBusy=false;
+async function renderThumb(it){
+  const key=it.source+'|'+it.path;
+  if(thumbCache.has(key))return thumbCache.get(key);
+  if(!thumbViewer){
+    const c=document.createElement('canvas');
+    c.width=360;c.height=280;
+    c.style.cssText='position:fixed;left:-9999px;top:0;width:360px;height:280px';
+    document.body.appendChild(c);
+    thumbViewer=new ModelViewer(c);
+    thumbViewer.skeleton=false;thumbViewer.yaw=0.7;thumbViewer.pitch=0.32;
+  }
+  const model=await loadModel(it);
+  thumbViewer.setModel(model);
+  thumbViewer.draw();
+  const url=thumbViewer.canvas.toDataURL('image/png');
+  thumbCache.set(key,url);
+  return url;
+}
+function queueThumb(it,img){
+  const key=it.source+'|'+it.path;
+  if(thumbCache.has(key)){img.src=thumbCache.get(key);img.classList.remove('loading');return;}
+  thumbQueue.push({it,img});
+  pumpThumbs();
+}
+async function pumpThumbs(){
+  if(thumbBusy)return;thumbBusy=true;
+  while(thumbQueue.length){
+    const{it,img}=thumbQueue.shift();
+    if(!img.isConnected)continue;
+    try{
+      img.src=await renderThumb(it);
+      img.classList.remove('loading');
+    }catch(e){img.alt='🧊';}
+    await new Promise(r=>setTimeout(r,0));
+  }
+  thumbBusy=false;
+}
+
 function init3DUI(){
   const style=document.createElement('style');
   style.textContent=`
@@ -83,6 +124,8 @@ function init3DUI(){
   .mcell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;cursor:pointer;text-align:center}
   .mcell:hover{border-color:var(--acc)}
   .mcell .cube{font-size:44px}
+  .mthumb{width:100%;height:150px;object-fit:contain;border-radius:10px;background:#0d1119;display:block}
+  .mthumb.loading{display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px}
   .mcell .mname{direction:ltr;font-size:12px;color:var(--mut);word-break:break-all;line-height:1.6}
   .mcell b{color:var(--acc2)}
   #modal3d{display:none;position:fixed;inset:0;background:#05070bd9;z-index:11;align-items:center;justify-content:center;padding:14px}
@@ -155,12 +198,22 @@ function init3DUI(){
     const list=modelItems.filter(it=>!q||it.path.toLowerCase().includes(q));
     const grid=$('modelgrid');grid.innerHTML='';
     const frag=document.createDocumentFragment();
+    const observer=new IntersectionObserver(entries=>{
+      for(const en of entries){
+        if(en.isIntersecting){
+          observer.unobserve(en.target);
+          queueThumb(en.target._item,en.target.querySelector('img'));
+        }
+      }
+    },{rootMargin:'300px'});
     for(const it of list.slice(0,600)){
       const cell=document.createElement('div');cell.className='mcell';
-      cell.innerHTML='<div class="cube">🧊</div><div class="mname"><b>'+it.kind+'</b> '+
+      cell.innerHTML='<img class="mthumb loading" alt="⏳"><div class="mname"><b>'+it.kind+'</b> '+
         it.path.split('/').pop()+'<br>'+it.path+'</div>';
+      cell._item=it;
       cell.onclick=()=>openModel(it);
       frag.appendChild(cell);
+      observer.observe(cell);
     }
     grid.appendChild(frag);
     if(list.length>600)setStatus('يعرض أول 600 من '+list.length+' — ابحث لتضييق النتائج');
