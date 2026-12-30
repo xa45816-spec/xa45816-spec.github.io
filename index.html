@@ -1683,7 +1683,7 @@ async function indexModelsPak(data,apkIndex,src,nested,depth){
   const entries=parsePak(data);if(!entries)return;
   for(const e of entries){
     const x=ext(e.path);
-    if(x==='.pak'&&depth<3){
+    if(x==='.pak'&&depth<6){
       const inner=await pakExtract(data,e);
       if(inner.length>16&&inner[1]===75)
         await indexModelsPak(inner,apkIndex,src,{off:e.off,size:e.size,zip:e.zip,zsize:e.zsize},depth+1);
@@ -1738,7 +1738,7 @@ async function findTexture(modelItem,material,textureName){
 }
 const textureCache=new Map();
 async function loadModel(it){
-  const raw=await rawBytes(it);
+  const raw=it._raw||await rawBytes(it);
   const model=it.kind==='CRM'?parseCRM(raw):parseFTM(raw);
   model.name=it.path.split('/').pop().replace(/\.[^.]+$/,'');
   const jobs=new Map();
@@ -1838,6 +1838,48 @@ function init3DUI(){
   tabs.innerHTML='<button class="tab on" id="tabimg">🖼️ الصور</button>'+
     '<button class="tab" id="tab3d">🧊 المجسمات 3D</button>';
   $('stats').before(tabs);
+  const extBtn=document.createElement('button');
+  extBtn.className='tab';extBtn.textContent='➕ حزم سيرفر .pak / مجسمات';
+  extBtn.title='أضف ملفات .pak من السيرفر أو .ftm/.crm لفك كل مجسماتها';
+  tabs.appendChild(extBtn);
+  const extInput=document.createElement('input');
+  extInput.type='file';extInput.multiple=true;extInput.accept='.pak,.ftm,.crm';
+  extInput.style.display='none';document.body.appendChild(extInput);
+  extBtn.onclick=()=>extInput.click();
+  extInput.onchange=async()=>{
+    let added=0;
+    for(const file of extInput.files){
+      const buf=new Uint8Array(await file.arrayBuffer());
+      const x=ext(file.name);
+      if(x==='.ftm'||x==='.crm'){
+        modelItems.push({kind:x.slice(1).toUpperCase(),path:file.name,
+          source:'ملف خارجي',_raw:buf});added++;
+      }else if(x==='.pak'){
+        const before=modelItems.length;
+        await collectExternalPak(buf,file.name,0);
+        added+=modelItems.length-before;
+      }
+    }
+    setStatus('أضفنا '+added+' مجسم من الحزم الخارجية. المجموع '+modelItems.length+' مجسم.');
+    if($('tab3d').classList.contains('on'))renderModels();
+    else $('tab3d').click();
+  };
+  async function collectExternalPak(data,src,depth){
+    const entries=parsePak(data);if(!entries)return;
+    for(const e of entries){
+      const x=ext(e.path);
+      if(x==='.pak'&&depth<6){
+        const inner=await pakExtract(data,e);
+        if(inner.length>16&&inner[1]===75)
+          await collectExternalPak(inner,src+'/'+e.path,depth+1);
+        continue;
+      }
+      if(x==='.ftm'||x==='.crm'){
+        const raw=await pakExtract(data,e);
+        modelItems.push({kind:x.slice(1).toUpperCase(),path:e.path,source:src,_raw:raw});
+      }
+    }
+  }
   const grid=document.createElement('div');grid.id='modelgrid';
   $('grid').after(grid);
   const modal=document.createElement('div');modal.id='modal3d';
@@ -1879,7 +1921,10 @@ function init3DUI(){
     if(!modelsLoaded){
       setStatus('جاري فهرسة المجسمات…');
       await indexModels();modelsLoaded=true;
-      setStatus('لقينا '+modelItems.length+' مجسم. اضغط أي مجسم لعرضه ثلاثي الأبعاد.');
+      const bySrc={};
+      modelItems.forEach(it=>{const k=it.source.split('/').pop();bySrc[k]=(bySrc[k]||0)+1;});
+      setStatus('لقينا '+modelItems.length+' مجسم من كل الحزم (بما فيها حزم السيرفر droicer): '+
+        Object.entries(bySrc).map(([k,v])=>k+' '+v).join(' • '));
       renderModels();
     }
   };
