@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XI7 2028 — تنزيل اللعبة</title>
+<style>
+body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:radial-gradient(1200px 600px at 50% -10%,#14507e,#04101f 60%);color:#eaf4ff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+.card{max-width:640px;width:100%;background:rgba(8,25,45,.85);border:1px solid #2b6ea8;border-radius:24px;padding:36px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{font-size:64px;margin:0;letter-spacing:2px;background:linear-gradient(90deg,#7fd4ff,#fff,#ffc93c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#ffc93c;font-size:22px;font-weight:700;margin:4px 0 14px}
+p{line-height:1.9;color:#c8dff5}
+.btn{display:block;background:linear-gradient(90deg,#0e7fd6,#ffc93c);color:#04101f;font-weight:800;font-size:20px;padding:16px;border-radius:14px;text-decoration:none;margin:18px 0 8px;border:0;width:100%;cursor:pointer}
+.parts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.parts a{background:#0b2c4a;color:#9fd8ff;padding:10px 4px;border-radius:10px;text-decoration:none;font-size:14px;border:1px solid #1d4e75}
+code{direction:ltr;display:block;background:#020b16;padding:12px;border-radius:10px;color:#8be9a8;overflow-x:auto;font-size:13px;text-align:left}
+.small{font-size:13px;color:#7fa8c9}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>XI7</h1>
+<div class="sub">2028 — ميسي • رونالدو • عبدالعزيز المهيري</div>
+<p>نسخة معدّلة كاملة: هوية وألوان 2028، عبدالعزيز المهيري (إماراتي، 17، طول 175) ببطاقة خاصة وقائد التشكيلة، وميسي ورونالدو معه في التشكيلة والمرشحين والسجلات.</p>
+<p><b>حجم اللعبة 845MB</b> مقسّمة 9 أجزاء للتنزيل السريع. نزّل الأجزاء كلها في مجلد واحد، ثم ادمجها بالأمر تحت، ويثبت عندك ملف <b>XI7-2028.apk</b> واحد.</p>
+<button class="btn" onclick="dlAll()">⬇ تنزيل الأجزاء التسعة كلها</button>
+<div class="parts" id="parts"></div>
+<p>الدمج في ويندوز (داخل مجلد الأجزاء):</p>
+<code>copy /b XI7-2028.apk.part00+XI7-2028.apk.part01+XI7-2028.apk.part02+XI7-2028.apk.part03+XI7-2028.apk.part04+XI7-2028.apk.part05+XI7-2028.apk.part06+XI7-2028.apk.part07+XI7-2028.apk.part08 XI7-2028.apk</code>
+<p>التثبيت: احذف نسخة اللعبة الحالية أولًا (التوقيع مختلف)، ثم ثبّت XI7-2028.apk وابدأ مسيرة جديدة.</p>
+<p class="small">روابط الأجزاء صالحة حتى 2027-01-03. SHA-256: 6cebfd5af0e52e655309eb2b7c408a396456ef875b8bdcc50b797444ebe6222a</p>
+</div>
+<script>
+const urls=[
+"https://muse.ai/files/1497822236752276/2969131466799980/sq75p0o7g1upph22tzq6qm70/XI7-2028.apk.part00",
+"https://muse.ai/files/1497822236752276/1187214070472685/o1qu8drzc9kwv5wme0owb8a6/XI7-2028.apk.part01",
+"https://muse.ai/files/1497822236752276/3440083972869606/dfk2zqcaavg7ffma520ey4o9/XI7-2028.apk.part02",
+"https://muse.ai/files/1497822236752276/1660331579468268/g0i59d132uuxqb57udmnhjc9/XI7-2028.apk.part03",
+"https://muse.ai/files/1497822236752276/2692402567875803/5ruzhn9qz2itgpw7iulrsj3i/XI7-2028.apk.part04",
+"https://muse.ai/files/1497822236752276/1231552349197860/cxm0lsrplpkgtfwg9lxwhz82/XI7-2028.apk.part05",
+"https://muse.ai/files/1497822236752276/1510912667146772/nknbwha47qqdh4ygo1a9x0f8/XI7-2028.apk.part06",
+"https://muse.ai/files/1497822236752276/1501473724773324/9a27u7id7v6fee0f4ltza5ie/XI7-2028.apk.part07",
+"https://muse.ai/files/1497822236752276/2089659132421074/2t2mcdv3jq5qmyg39jnd97d5/XI7-2028.apk.part08"];
+const box=document.getElementById('parts');
+urls.forEach((u,i)=>{const a=document.createElement('a');a.href=u;a.textContent='الجزء '+(i+1);a.download='';box.appendChild(a);});
+function dlAll(){urls.forEach((u,i)=>setTimeout(()=>{const a=document.createElement('a');a.href=u;a.download='';document.body.appendChild(a);a.click();a.remove();},i*1200));}
+</script>
+</body>
+</html>
